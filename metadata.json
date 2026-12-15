@@ -1,0 +1,6 @@
+{
+  "name": "Gayathri Pranic Healing",
+  "description": "Certified holistic energy balancing for stress relief, calm focus, and emotional renewal. Schedule in-person or remote distance Pranic Healing sessions with Gayathri.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
