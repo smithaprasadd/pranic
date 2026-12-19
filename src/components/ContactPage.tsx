@@ -1,5 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { PageView } from './Header';
+
+// Name of the form registered with Netlify Forms. Must match the static
+// copy in public/__forms.html, which Netlify scans at deploy time.
+const NETLIFY_FORM_NAME = 'contact';
+const NETLIFY_FORM_ENDPOINT = '/__forms.html';
 
 export type InquiryTopic = 'session' | 'distance' | 'certificates' | 'general';
 
@@ -38,13 +43,19 @@ export default function ContactPage({ initialTopic = 'session', onNavigate }: Co
   } | null>(null);
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [imageError, setImageError] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     setTopic(initialTopic);
   }, [initialTopic]);
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+
+    // Prevent duplicate submissions (double clicks, repeated Enter presses).
+    if (submittingRef.current) return;
+
     const trimmedName = name.trim();
     const trimmedPhone = phone.trim();
 
@@ -59,12 +70,41 @@ export default function ContactPage({ initialTopic = 'session', onNavigate }: Co
     }
 
     setErrorMsg('');
-    setSubmittedSummary({
-      name: trimmedName,
-      topic: TOPIC_LABELS[topic],
-      time: TIME_LABELS[timeWindow] ?? timeWindow,
-    });
-    setSubmitted(true);
+    submittingRef.current = true;
+    setIsSubmitting(true);
+
+    try {
+      // FormData picks up every named field, including the hidden
+      // form-name and honeypot inputs that Netlify Forms requires.
+      const formData = new FormData(e.currentTarget);
+      formData.set('name', trimmedName);
+      formData.set('phone', trimmedPhone);
+      formData.set('email', email.trim());
+
+      const response = await fetch(NETLIFY_FORM_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(formData as unknown as Record<string, string>).toString(),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Form submission failed with status ${response.status}`);
+      }
+
+      setSubmittedSummary({
+        name: trimmedName,
+        topic: TOPIC_LABELS[topic],
+        time: TIME_LABELS[timeWindow] ?? timeWindow,
+      });
+      setSubmitted(true);
+    } catch {
+      setErrorMsg(
+        'Sorry, your message could not be sent. Please try again in a moment, or call Gayathri directly at 96532292.',
+      );
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   const handleReset = () => {
@@ -167,7 +207,27 @@ export default function ContactPage({ initialTopic = 'session', onNavigate }: Co
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md" noValidate>
+              <form
+                name={NETLIFY_FORM_NAME}
+                method="POST"
+                data-netlify="true"
+                netlify-honeypot="bot-field"
+                onSubmit={handleSubmit}
+                className="flex flex-col gap-gutter-md"
+                noValidate
+                aria-busy={isSubmitting}
+              >
+                {/* Required by Netlify Forms for JavaScript-rendered forms */}
+                <input type="hidden" name="form-name" value={NETLIFY_FORM_NAME} />
+
+                {/* Honeypot spam trap: hidden from people, bots that fill it are rejected */}
+                <p className="hidden" aria-hidden="true">
+                  <label>
+                    Don’t fill this out if you’re human:{' '}
+                    <input name="bot-field" type="text" tabIndex={-1} autoComplete="off" />
+                  </label>
+                </p>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
                   <div className="flex flex-col gap-gutter-xs">
                     <label htmlFor="visitor-name" className="font-body text-label-lg text-light-on-surface">
@@ -282,12 +342,13 @@ export default function ContactPage({ initialTopic = 'session', onNavigate }: Co
                   </span>
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-gutter-sm px-6 py-3 rounded-full bg-light-primary text-light-on-primary shadow-sm transition-colors duration-state-change ease-state-change hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 cursor-pointer"
+                    disabled={isSubmitting}
+                    className="inline-flex items-center justify-center gap-gutter-sm px-6 py-3 rounded-full bg-light-primary text-light-on-primary shadow-sm transition-colors duration-state-change ease-state-change hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 cursor-pointer disabled:cursor-wait"
                   >
                     <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                       send
                     </span>
-                    <span className="font-body text-label-lg">Send Inquiry</span>
+                    <span className="font-body text-label-lg">{isSubmitting ? 'Sending…' : 'Send Inquiry'}</span>
                   </button>
                 </div>
               </form>
